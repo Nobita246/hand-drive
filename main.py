@@ -1,5 +1,6 @@
 import pygame
 import sys
+import os
 from gesture import HandGestureController
 from car import PlayerCar
 from track import Track
@@ -29,10 +30,34 @@ class Game:
         try:
             self.player_img = pygame.image.load("assets/images/player.png").convert_alpha()
             self.bot_img = pygame.image.load("assets/images/bot.png").convert_alpha()
+            # Texture is loaded in Track clfeass
         except Exception as e:
             print(f"Warning: Could not load assets: {e}")
             self.player_img = None
             self.bot_img = None
+        
+        # Audio System
+        pygame.mixer.init()
+        self.snd_engine = None
+        self.snd_crash = None
+        self.snd_nitro = None
+        
+        try:
+            # placeholders
+            # We don't have these files yet, so this TRY block will likely fail.
+            # We should probably generate dummy sounds or just suppress the error cleanly.
+            if os.path.exists("assets/sounds/engine.wav"):
+                self.snd_engine = pygame.mixer.Sound("assets/sounds/engine.wav")
+                self.snd_engine.set_volume(0.2)
+                self.snd_engine.play(-1) # Loop
+            
+            if os.path.exists("assets/sounds/crash.wav"):
+                self.snd_crash = pygame.mixer.Sound("assets/sounds/crash.wav")
+                
+            if os.path.exists("assets/sounds/nitro.wav"):
+                self.snd_nitro = pygame.mixer.Sound("assets/sounds/nitro.wav")
+        except Exception as e:
+            print(f"Audio Warning: {e}")
         
         # Start Gesture Thread
         self.gesture_ctrl.start()
@@ -41,6 +66,7 @@ class Game:
         self.track = Track(SCREEN_WIDTH, SCREEN_HEIGHT, self.bot_img)
         self.player = PlayerCar(SCREEN_WIDTH // 2, SCREEN_HEIGHT - 150, self.player_img)
         self.distance = 0
+        if self.snd_engine: self.snd_engine.play(-1)
 
     def handle_input(self):
         # Update Gesture State
@@ -49,13 +75,10 @@ class Game:
         # Merge Keyboard Input (for fallback/debug)
         keys = pygame.key.get_pressed()
         
-        # If no hand input, allow keyboard
-        # Or just mix them. Keyboard overrides if pressed.
         if keys[pygame.K_LEFT]:
             g_state['steering'] = -1.0
         elif keys[pygame.K_RIGHT]:
-            g_state['steering'] = 1.0
-        # If no keyboard steering and no hand detected (or neutral), steering stays 0 (or whatever hand says)
+             g_state['steering'] = 1.0
         
         if keys[pygame.K_UP]:
             g_state['throttle'] = True
@@ -104,10 +127,19 @@ class Game:
                 self.track.update(self.player.speed)
                 self.distance += self.player.speed / 10
                 
+                # Audio Pitch
+                if self.snd_engine:
+                    # Simple volume/pitch hack. Pygame mixer doesn't support pitch shifting easily without numpy
+                    # We will map volume to speed roughly
+                    vol = 0.2 + (self.player.speed / self.player.max_speed) * 0.5
+                    self.snd_engine.set_volume(min(1.0, vol))
+
                 # Collision
                 if self.track.check_collision(self.player.rect):
                     self.state = "GAME_OVER"
-                    print("Collision detected!")
+                    if self.snd_crash: self.snd_crash.play()
+                    if self.snd_engine: self.snd_engine.stop()
+                    print("Collision detected! - Game Over")
                 
                 # Drawing
                 self.track.draw(self.screen)

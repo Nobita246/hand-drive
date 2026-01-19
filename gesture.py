@@ -91,7 +91,14 @@ class HandGestureController:
             mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=image_rgb)
             
             # Detect
-            detection_result = self.landmarker.detect(mp_image)
+            try:
+                detection_result = self.landmarker.detect(mp_image)
+            except RuntimeError:
+                # Can happen if thread runs during shutdown
+                break
+            except Exception as e:
+                print(f"Gesture Error: {e}")
+                continue
             
             current_steering = 0.0
             throttle = False
@@ -127,16 +134,16 @@ class HandGestureController:
                 elif fingers >= 3:
                     throttle = True
 
-                # Debug Text
-                cv2.putText(image, f"Steer: {current_steering:.2f}", (10, 30), 
-                            cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 255, 0), 2)
+                # Debug Text Removed for Professional UI (Handled by HUD)
+                # cv2.putText(image, f"Steer: {current_steering:.2f}", (10, 30), 
+                #             cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 255, 0), 2)
                 
                 status = "IDLE"
                 if brake: status = "BRAKE"
                 elif nitro: status = "NITRO"
                 elif throttle: status = "GAS"
-                cv2.putText(image, status, (10, 110), 
-                            cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 0, 255), 2)
+                # cv2.putText(image, status, (10, 110), 
+                #             cv2.FONT_HERSHEY_SIMPLEX, 1, (0, 0, 255), 2)
 
             self.state = {
                 'steering': current_steering,

@@ -4,7 +4,7 @@ import random
 class Car(pygame.sprite.Sprite):
     def __init__(self, x, y, image=None, color=(255, 0, 0)):
         super().__init__()
-        self.width = 50
+        self.width = 100
         self.height = 100
         
         if image:

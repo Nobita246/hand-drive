@@ -9,105 +9,129 @@ class Track:
         self.bot_image = bot_image
         self.road_width = 800
         self.road_x = (self.w - self.road_width) // 2
-        self.lane_marker_h = 50
-        self.gap_h = 50
-        self.scroll_y = 0
         
+        self.scroll_y = 0
         self.bots = pygame.sprite.Group()
         self.spawn_timer = 0
         
-        # Track Colors
-        self.c_grass = (34, 139, 34)
-        self.c_road = (50, 50, 50)
-        self.c_marker = (255, 255, 255)
-        self.c_border = (200, 0, 0)
+        # Load Asphalt Texture
+        try:
+            self.texture = pygame.image.load("assets/images/road_texture.png").convert()
+            # Tile it if needed or just stretch. Let's tile vertically.
+            # Assuming texture is roughly square.
+        except:
+            self.texture = None
+
+        # Colors
+        self.c_grass = (30, 30, 30) # Dark styling (off-track)
+        self.c_road = (40, 40, 40)
+        self.c_marker = (200, 200, 200)
+        self.c_rumble_red = (200, 0, 0)
+        self.c_rumble_white = (200, 200, 200)
 
     def update(self, player_speed):
-        # Update Scroll for visual effect
         self.scroll_y += player_speed
-        if self.scroll_y >= (self.lane_marker_h + self.gap_h):
-            self.scroll_y = 0
-            
-        # Update Bots (Movement relative to player)
-        # Bots move at their own speed. 
-        # Screen Y change = player_speed - bot_speed.
+        
+        # Bots
         for bot in self.bots:
             bot.update(player_speed, player_speed, self.h)
-            
-            # Remove if off screen
             if bot.rect.top > self.h:
-                bot.kill() # Behind player
+                bot.kill()
             elif bot.rect.bottom < -200:
-                bot.kill() # Too far ahead (if player stops and bot keeps going)
+                bot.kill()
 
-        # Spawing
+        # Spawning Logic (Smarter)
         self.spawn_timer += 1
-        if self.spawn_timer > 60: # Every 60 frames approx (1 sec)
-            if random.random() < 0.05: # Chance to spawn
+        # Difficulty scales with speed? simplified for now.
+        if self.spawn_timer > 60:
+            if random.random() < 0.05:
                 self.spawn_bot(player_speed)
                 self.spawn_timer = 0
-
+                
     def spawn_bot(self, player_speed):
-        # Determine lane
         lanes = [
-            self.road_x + (self.road_width // 4) - 25,
-            self.road_x + (self.road_width // 2) - 25,
-            self.road_x + (3 * self.road_width // 4) - 25
+            self.road_x + (self.road_width // 6),
+            self.road_x + (self.road_width // 2),
+            self.road_x + (5 * self.road_width // 6)
         ]
-        
+        # Random offset - Removed fixed offset to center properly
         x = random.choice(lanes)
-        y = -150 # Start above screen
-        
-        # Bot speed shouldn't be faster than player max usually, or they zoom past
-        # Let's say bots go 10-15 speed. Player goes 0-20.
+        y = -200
         speed = random.randint(5, 15) 
         
         bot = BotCar(x, y, speed, self.bot_image)
         self.bots.add(bot)
 
     def check_collision(self, player_rect):
-        # Road Boundaries
-        if player_rect.left < self.road_x or player_rect.right > (self.road_x + self.road_width):
+        # Road Boundaries (slightly forgiving)
+        if player_rect.left < self.road_x + 10 or player_rect.right > (self.road_x + self.road_width - 10):
             return True
             
-        # Bots
+        # Bot Collision
+        # Use a smaller hitbox for fairness (adjusted for 100px width)
+        p_hitbox = player_rect.inflate(-40, -20)
         for bot in self.bots:
-            # Simple rect collision. For more precision, we'd use masks.
-            # Reduce bot rect slightly for simpler gameplay
-            hitbox = bot.rect.inflate(-10, -10)
-            if player_rect.colliderect(hitbox):
+            b_hitbox = bot.rect.inflate(-40, -20)
+            if p_hitbox.colliderect(b_hitbox):
                 return True
         return False
 
     def draw(self, surface):
-        # Draw Grass
+        # Background (Grass/Off-road)
         surface.fill(self.c_grass)
         
-        # Draw Road
-        pygame.draw.rect(surface, self.c_road, (self.road_x, 0, self.road_width, self.h))
+        # Draw Road Texture
+        if self.texture:
+            # We need to tile the texture over the road area
+            # Calculate scroll offset for texture
+            rel_y = self.scroll_y % self.texture.get_height()
+            
+            # Tile logic for road strip
+            # Draw top part
+            tile_h = self.texture.get_height()
+            
+            # Simple approach: Draw a big vertical strip of repeated textures
+            # Optimization: Blit only visible tiles.
+            
+            # Draw from -tile_h + rel_y down to screen_h
+            y = -tile_h + rel_y
+            while y < self.h:
+                # Center the texture horizontally or tile it? 
+                # Assuming texture width >= road width. If not, stretch or tile.
+                # Let's just stretch for ease if mostly seamless.
+                scaled_tex = pygame.transform.scale(self.texture, (self.road_width, tile_h))
+                surface.blit(scaled_tex, (self.road_x, y))
+                y += tile_h
+        else:
+            pygame.draw.rect(surface, self.c_road, (self.road_x, 0, self.road_width, self.h))
         
-        # Draw Borders
-        border_w = 10
-        pygame.draw.rect(surface, self.c_border, (self.road_x, 0, border_w, self.h))
-        pygame.draw.rect(surface, self.c_border, (self.road_x + self.road_width - border_w, 0, border_w, self.h))
+        # Draw Rumble Strips
+        rumble_w = 20
+        rumble_h = 40
         
-        # Draw Lane Markers
-        # 3 lanes -> 2 lines
-        center = self.road_x + self.road_width // 2
-        left_lane = self.road_x + self.road_width // 4
-        right_lane = self.road_x + 3 * self.road_width // 4
+        r_y = -rumble_h + (self.scroll_y % (rumble_h * 2))
+        while r_y < self.h:
+            # Left Side
+            color = self.c_rumble_red if (int((self.scroll_y + r_y) / rumble_h) % 2) == 0 else self.c_rumble_white
+            pygame.draw.rect(surface, color, (self.road_x - rumble_w, r_y, rumble_w, rumble_h))
+            # Right Side
+            pygame.draw.rect(surface, color, (self.road_x + self.road_width, r_y, rumble_w, rumble_h))
+            r_y += rumble_h
+
+        # Lane Markers (Dashed)
+        # 3 lanes = 2 dividers
+        marker_h = 80
+        gap_h = 80
+        total_seg = marker_h + gap_h
         
-        lines_x = [left_lane, center, right_lane] # Actually we have 4 lanes roughly if 800px wide. 
-        # Let's stick to 3 lanes? 800/3 ~ 266px per lane.
-        # Lines at 1/3 and 2/3.
         lane_x_1 = self.road_x + self.road_width // 3
         lane_x_2 = self.road_x + 2 * self.road_width // 3
         
-        marker_y = -self.lane_marker_h + self.scroll_y
-        while marker_y < self.h:
-            pygame.draw.rect(surface, self.c_marker, (lane_x_1 - 5, marker_y, 10, self.lane_marker_h))
-            pygame.draw.rect(surface, self.c_marker, (lane_x_2 - 5, marker_y, 10, self.lane_marker_h))
-            marker_y += (self.lane_marker_h + self.gap_h)
+        m_y = -marker_h + (self.scroll_y % total_seg)
+        while m_y < self.h:
+            pygame.draw.rect(surface, self.c_marker, (lane_x_1 - 2, m_y, 4, marker_h))
+            pygame.draw.rect(surface, self.c_marker, (lane_x_2 - 2, m_y, 4, marker_h))
+            m_y += total_seg
             
         # Draw Bots
         self.bots.draw(surface)
